@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Necro-Merge Flesh Foundry</title>
+  <style>
+    /* Fills the itch.io embed (set it to 1280x720 or 960x540): fixed 16:9 frame, no scrollbars. */
+    @font-face { font-family: "Metal Mania"; src: url("TemplateData/MetalMania-Regular.ttf") format("truetype"); }
+    @font-face { font-family: "Pixelify Sans"; src: url("TemplateData/PixelifySans.ttf") format("truetype"); }
+    :root { --u: min(1vw, 1.7778vh); --blood: #d8202c; --bone: #eadcc4; }
+    html, body { margin: 0; height: 100%; background: #07030a; overflow: hidden; color: var(--bone); font-family: "Pixelify Sans", monospace; }
+    #stage { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
+    #frame { position: relative; aspect-ratio: 16 / 9; width: min(100vw, calc(100vh * 16 / 9)); overflow: hidden; }
+    #unity-canvas { width: 100%; height: 100%; display: block; background: #07030a; }
+    #loading { position: absolute; inset: 0; transition: opacity .9s ease, transform .9s ease; }
+    #loading.gone { opacity: 0; transform: scale(1.08); pointer-events: none; }
+    #art { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; image-rendering: crisp-edges; }
+    #title { position: absolute; left: 0; right: 0; top: 3%; text-align: center; pointer-events: none;
+             font-family: "Metal Mania", serif; font-size: calc(var(--u) * 7.4); line-height: 1; color: var(--blood); letter-spacing: calc(var(--u) * .25);
+             text-shadow: calc(var(--u) * .35) calc(var(--u) * .35) 0 #000, 0 0 calc(var(--u) * 2.5) rgba(255, 20, 30, .45);
+             animation: flicker 4s infinite steps(1); }
+    #title small { display: block; margin-top: calc(var(--u) * .8); font-family: "Pixelify Sans", monospace; font-size: calc(var(--u) * 1.7);
+                   letter-spacing: calc(var(--u) * 1.1); color: var(--bone); text-shadow: calc(var(--u) * .2) calc(var(--u) * .2) 0 #000; }
+    @keyframes flicker { 0%, 100% { opacity: 1; } 41% { opacity: .82; } 42% { opacity: 1; } 77% { opacity: .9; } 78% { opacity: 1; } }
+    #pct { position: absolute; left: 0; right: 0; top: 57%; text-align: center; pointer-events: none;
+           font-size: calc(var(--u) * 4.4); color: #fff2e0; text-shadow: calc(var(--u) * .3) calc(var(--u) * .3) 0 #2a0005, 0 0 calc(var(--u) * 1.5) #ff2030; }
+    #status { position: absolute; left: 0; right: 0; top: 65%; text-align: center; pointer-events: none; font-size: calc(var(--u) * 1.4);
+              color: #ffb0a0; letter-spacing: calc(var(--u) * .4); text-shadow: 2px 2px 0 #000; }
+    #tip { position: absolute; left: 6%; right: 6%; bottom: 3.5%; text-align: center; pointer-events: none; font-size: calc(var(--u) * 1.7);
+           color: var(--bone); text-shadow: 2px 2px 0 #000; transition: opacity .35s; }
+    #fs { position: absolute; right: 10px; bottom: 8px; font: 13px "Pixelify Sans", monospace; color: var(--bone); background: #2a0509; border: 2px solid #000;
+          outline: 2px solid #6b1018; padding: 3px 9px; cursor: pointer; opacity: .45; z-index: 5; }
+    #fs:hover { opacity: 1; }
+    #err { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); background: #5a0f22; border: 3px solid #000; padding: 8px 14px; display: none; z-index: 6; }
+  </style>
+</head>
+<body>
+  <div id="stage">
+    <div id="frame">
+      <canvas id="unity-canvas" tabindex="-1"></canvas>
+      <div id="loading">
+        <canvas id="art" width="320" height="180"></canvas>
+        <div id="title">NECRO-MERGE<small>F L E S H &nbsp; F O U N D R Y</small></div>
+        <div id="pct">0%</div>
+        <div id="status">FILLING THE VAT</div>
+        <div id="tip">Sharpening the claw...</div>
+      </div>
+      <div id="err"></div>
+      <button id="fs" title="Fullscreen">Fullscreen</button>
+    </div>
+  </div>
+  <script>
+  (function () {
+    // ===================================================================== loader art: a 320x180 pixel scene
+    var W = 320, H = 180;
+    var art = document.getElementById("art"), g = art.getContext("2d");
+    g.imageSmoothingEnabled = false;
+
+    function mulberry(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; var t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+    function hash(x, y) { var h = Math.imul(x, 374761393) + Math.imul(y, 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
+    var rnd = mulberry(1666);
+    function R(a, b) { return a + Math.random() * (b - a); }
+    function px(x, y, w, h, c) { g.fillStyle = c; g.fillRect(Math.round(x), Math.round(y), w, h); }
+    function disc(cx, cy, r, c) {
+      g.fillStyle = c; cx = Math.round(cx); cy = Math.round(cy);
+      for (var dy = -r; dy <= r; dy++) { var w = Math.floor(Math.sqrt(r * r - dy * dy) + 0.35); g.fillRect(cx - w, cy + dy, w * 2 + 1, 1); }
+    }
+
+    // ---- vat geometry (art pixels)
+    var VX0 = 118, VX1 = 202, RIM = 64, FLOOR = 160, LINE = 74, WALL = 7;
+
+    // ---- static layers: dungeon wall, vat interior, vat walls
+    function layer(draw) { var c = document.createElement("canvas"); c.width = W; c.height = H; draw(c.getContext("2d")); return c; }
+    var bg = layer(function (x) {
+      var img = x.createImageData(W, H), d = img.data;
+      for (var y = 0; y < H; y++) for (var i = 0; i < W; i++) {
+        var row = y >> 3, ox = (row & 1) * 8, lx = (i + ox) % 16, ly = y % 8, id = ((i + ox) >> 4) + row * 97;
+        var r, gg, b;
+        if (lx === 0 || ly === 0) { r = 8; gg = 3; b = 7; }
+        else {
+          var s = 0.85 + hash(id, 3) * 0.3; r = 34 * s; gg = 21 * s; b = 29 * s;
+          if (ly === 1) { r *= 1.25; gg *= 1.2; b *= 1.2; } if (ly === 7) { r *= .75; gg *= .75; b *= .75; }
+          if (hash(i >> 2, y >> 2) > 0.93) { r *= 1.15; }
+        }
+        var dx = (i - 160) / 160, dy = (y - 100) / 105, v = 1 - (dx * dx * 0.7 + dy * dy * 0.9);
+        v = Math.max(0.18, Math.floor(Math.max(0, v) * 6) / 6);
+        var k = (y * W + i) * 4; d[k] = r * v; d[k + 1] = gg * v; d[k + 2] = b * v; d[k + 3] = 255;
+      }
+      x.putImageData(img, 0, 0);
+      // old blood streaks down the wall
+      for (var n = 0; n < 18; n++) {
+        var sx = Math.floor(rnd() * W), len = 10 + Math.floor(rnd() * 60);
+        x.fillStyle = "rgba(80,4,12,.55)"; x.fillRect(sx, 0, 1 + (rnd() > .7 ? 1 : 0), len);
+      }
+    });
+    var interior = layer(function (x) {
+      for (var y = RIM; y < FLOOR; y++) for (var i = VX0; i < VX1; i++) {
+        var row = y >> 3, lx = (i + (row & 1) * 8) % 16, ly = y % 8;
+        var depth = 0.55 + 0.45 * (y - RIM) / (FLOOR - RIM);
+        var c = (lx === 0 || ly === 0) ? [6, 2, 4] : [20 * depth, 9 * depth, 15 * depth];
+        x.fillStyle = "rgb(" + (c[0] | 0) + "," + (c[1] | 0) + "," + (c[2] | 0) + ")"; x.fillRect(i, y, 1, 1);
+      }
+      x.fillStyle = "rgba(120,10,20,.35)";   // faint alchemical circle
+      for (var a = 0; a < Math.PI * 2; a += 0.02) { x.fillRect(160 + Math.cos(a) * 30 | 0, 112 + Math.sin(a) * 30 | 0, 1, 1); x.fillRect(160 + Math.cos(a) * 26 | 0, 112 + Math.sin(a) * 26 | 0, 1, 1); }
+      for (var p = 0; p < 5; p++) {
+        var a0 = -Math.PI / 2 + p * Math.PI * 4 / 5, a1 = -Math.PI / 2 + (p + 1) * Math.PI * 4 / 5;
+        for (var t = 0; t <= 1; t += 0.02) x.fillRect(160 + Math.cos(a0) * 26 * (1 - t) + Math.cos(a1) * 26 * t | 0, 112 + Math.sin(a0) * 26 * (1 - t) + Math.sin(a1) * 26 * t | 0, 1, 1);
+      }
+    });
+    // pixelized ComfyUI art from TemplateData; the procedural drawing below is the fallback
+    function loadArt(name, done) { var im = new Image(); im.ok = false; im.onload = function () { im.ok = true; if (done) done(im); }; im.src = "TemplateData/" + name; return im; }
+    var bgArt = loadArt("loader_bg.png");
+    var partArt = [1, 2, 3, 4, 5].map(function (n) { return loadArt("part" + n + ".png"); });
+    var walls = buildWalls(null);
+    loadArt("stone.png", function (im) { walls = buildWalls(im); });
+    function buildWalls(stoneImg) { return layer(function (x) {
+      var stone = ["#2a242b", "#4a424c", "#5f5662", "#766c79"];
+      var tex = null;
+      if (stoneImg) {   // half-size stone tile, sampled per pixel so it reads at loader scale
+        var sc = document.createElement("canvas"); sc.width = 64; sc.height = 64;
+        var sg = sc.getContext("2d"); sg.imageSmoothingEnabled = false; sg.drawImage(stoneImg, 0, 0, 64, 64);
+        tex = sg.getImageData(0, 0, 64, 64).data;
+      }
+      function brick(x0, y0, w, h) {
+        if (tex) {
+          for (var y = y0; y < y0 + h; y++) for (var i = x0; i < x0 + w; i++) {
+            var k = ((y & 63) * 64 + (i & 63)) * 4, edge = (i === x0 || i === x0 + w - 1) ? 0.7 : 1;
+            x.fillStyle = "rgb(" + (tex[k] * edge | 0) + "," + (tex[k + 1] * edge | 0) + "," + (tex[k + 2] * edge | 0) + ")"; x.fillRect(i, y, 1, 1);
+          }
+          return;
+        }
+        for (var y = y0; y < y0 + h; y++) for (var i = x0; i < x0 + w; i++) {
+          var row = y / 6 | 0, lx = (i + (row & 1) * 3) % 7, ly = y % 6;
+          var c = (lx === 0 || ly === 0) ? stone[0] : stone[1 + Math.floor(hash((i + (row & 1) * 3) / 7 | 0, row) * 2.4)];
+          if (ly === 5 && lx) c = stone[3];
+          x.fillStyle = c; x.fillRect(i, y, 1, 1);
+        }
+      }
+      brick(VX0 - WALL, RIM, WALL, FLOOR - RIM + 8);
+      brick(VX1, RIM, WALL, FLOOR - RIM + 8);
+      brick(VX0, FLOOR, VX1 - VX0, 8);
+      [RIM + 10, RIM + 48, FLOOR - 4].forEach(function (by) {   // iron bands with rivets
+        x.fillStyle = "#16141a"; x.fillRect(VX0 - WALL - 1, by, WALL + 1, 4); x.fillRect(VX1, by, WALL + 1, 4);
+        x.fillStyle = "#3a3742"; x.fillRect(VX0 - WALL - 1, by + 1, WALL + 1, 2); x.fillRect(VX1, by + 1, WALL + 1, 2);
+        x.fillStyle = "#8a8496"; x.fillRect(VX0 - WALL + 2, by + 1, 1, 1); x.fillRect(VX1 + 4, by + 1, 1, 1);
+      });
+      x.fillStyle = "#16141a"; x.fillRect(VX0 - WALL - 2, RIM - 3, WALL + 3, 4); x.fillRect(VX1 - 1, RIM - 3, WALL + 3, 4);
+      x.fillStyle = "#8a8496"; x.fillRect(VX0 - WALL - 2, RIM - 3, WALL + 3, 1); x.fillRect(VX1 - 1, RIM - 3, WALL + 3, 1);
+      x.fillStyle = "#07020a"; x.fillRect(VX0 - WALL - 1, FLOOR + 8, VX1 - VX0 + WALL * 2 + 2, 1);
+    }); }
+
+    // ---- body parts (drawn small: eyeball, tooth cluster, skull, demon heart)
+    var KINDS = [1, 1, 2, 3, 4, 5], OLD = { 1: "eye", 2: "teeth", 3: "eye", 4: "skull", 5: "heart" };
+    function partRadius(k) { var im = partArt[k - 1]; return im.ok ? Math.floor(im.width / 2) : (k === 4 ? 6 : 5); }
+    function drawPart(p) {
+      var x = Math.round(p.x), y = Math.round(p.y), im = partArt[p.kind - 1];
+      if (im && im.ok) {
+        var s = p.kind === 5 && Math.sin(p.age * 7) > 0.85 ? 2 : 0;   // the demon heart still beats
+        g.drawImage(im, Math.round(x - im.width / 2 - s / 2), Math.round(y - im.height / 2 - s / 2), im.width + s, im.height + s);
+        return;
+      }
+      switch (OLD[p.kind]) {
+        case "eye":
+          disc(x, y, 4, "#12040a"); disc(x, y, 3, "#eadccc"); px(x + 1, y + 1, 2, 1, "#c8b4a8");
+          disc(x + 1, y, 1, "#78b42a"); px(x + 1, y, 1, 1, "#050105"); px(x - 1, y - 2, 1, 1, "#ffffff"); px(x - 3, y + 1, 1, 1, "#c0202c");
+          break;
+        case "teeth":
+          disc(x, y, 5, "#12040a"); disc(x, y, 4, "#9a3446"); px(x - 3, y - 2, 2, 3, "#f0e6c8"); px(x, y - 3, 2, 3, "#f0e6c8"); px(x + 2, y, 2, 3, "#c9b070"); px(x - 1, y + 1, 1, 1, "#5a7a20");
+          break;
+        case "skull":
+          disc(x, y, 6, "#12040a"); disc(x, y, 5, "#d9caa0"); px(x - 3, y - 2, 2, 2, "#1a0608"); px(x + 1, y - 2, 2, 2, "#1a0608");
+          px(x - 2, y - 2, 1, 1, "#ff3020"); px(x, y + 1, 1, 1, "#1a0608"); px(x - 2, y + 3, 5, 1, "#1a0608"); px(x - 1, y + 3, 1, 1, "#efe4c4"); px(x + 1, y + 3, 1, 1, "#efe4c4");
+          px(x + 2, y - 5, 1, 3, "#5a4a30");
+          break;
+        default:
+          var beat = 1 + (Math.sin(p.age * 7) > 0.85 ? 1 : 0);
+          disc(x, y, 5 + beat, "#12040a"); disc(x, y, 4 + beat, "#8a0a16"); px(x - 2, y - 2, 2, 1, "#ff7080");
+          px(x, y, 1, 2, "#ffb030"); px(x + 1, y + 1, 2, 1, "#ff7a10"); px(x - 2, y - 6, 2, 2, "#5a0612");
+      }
+    }
+
+    // ---- state
+    var parts = [], drops = [], bubbles = [], embers = [], drips = [];
+    var shown = 0, target = 0, done = false, t = 0, nextDrop = 0.9, clawOpen = 0, held = KINDS[0];
+    for (var i = 0; i < 34; i++) drips.push({ x: Math.floor(rnd() * W), len: rnd() * 6, max: 4 + rnd() * 26, speed: 0.4 + rnd() * 1.6, w: rnd() > 0.75 ? 2 : 1 });
+
+    function level() { return FLOOR - shown * (FLOOR - LINE - 2); }
+    function surfaceAt(x, lv) { return lv + Math.sin(x * 0.25 + t * 3) * 1.2 + Math.sin(x * 0.11 - t * 2) * 0.8; }
+    function splash(x, y, n, col) {
+      for (var k = 0; k < n; k++) drops.push({ x: x, y: y, vx: R(-45, 45), vy: R(-130, -50), life: R(0.5, 1), c: col || (Math.random() < .6 ? "#c0101e" : "#ff4050") });
+    }
+
+    function update(dt) {
+      t += dt;
+      shown += (target - shown) * Math.min(1, dt * 2.2);
+      if (target >= 1 && shown > 0.995) shown = 1;
+      var lv = level();
+
+      // the claw drops a fresh part every ~1.2 s
+      nextDrop -= dt; clawOpen = Math.max(0, clawOpen - dt);
+      var clawX = 160 + Math.sin(t * 0.9) * 30;
+      if (nextDrop <= 0 && !done) {
+        parts.push({ x: clawX, y: 50, vx: 0, vy: 0, kind: held, state: "fall", age: 0, ph: Math.random() * 6, r: partRadius(held) });
+        held = KINDS[Math.floor(Math.random() * KINDS.length)];
+        nextDrop = R(0.9, 1.5); clawOpen = 0.3;
+        var alive = parts.filter(function (p) { return p.state !== "sink"; });
+        if (alive.length > 9) alive[0].state = "sink";
+      }
+      for (var i = parts.length - 1; i >= 0; i--) {
+        var p = parts[i]; p.age += dt;
+        if (p.state === "fall") {
+          p.vy += 300 * dt; p.y += p.vy * dt;
+          var s = surfaceAt(p.x, lv);
+          if (p.y >= s - 1) { p.state = "float"; splash(p.x, s, 12); p.vx = R(-12, 12); }
+        } else if (p.state === "float") {
+          var want = surfaceAt(p.x, lv) + 1 + Math.sin(t * 2 + p.ph) * 1.2;
+          p.y += (want - p.y) * Math.min(1, dt * 6);
+          p.x += p.vx * dt; p.vx *= Math.pow(0.6, dt);
+          parts.forEach(function (q) { if (q !== p && q.state === "float") { var d = p.x - q.x; if (Math.abs(d) < p.r + q.r) p.vx += (d >= 0 ? 1 : -1) * 40 * dt; } });
+        } else { p.y += 7 * dt; if (p.age > 40 || p.y > FLOOR + 8) parts.splice(i, 1); }
+        p.x = Math.max(VX0 + p.r + 1, Math.min(VX1 - p.r - 2, p.x));
+      }
+      for (var j = drops.length - 1; j >= 0; j--) {
+        var d = drops[j]; d.vy += 320 * dt; d.x += d.vx * dt; d.y += d.vy * dt; d.life -= dt;
+        if (d.life <= 0 || d.y > H) drops.splice(j, 1);
+      }
+      if (Math.random() < dt * 9 * (0.3 + shown)) bubbles.push({ x: R(VX0 + 2, VX1 - 2), y: FLOOR - 1, v: R(8, 22) });
+      for (var b = bubbles.length - 1; b >= 0; b--) { var bb = bubbles[b]; bb.y -= bb.v * dt; if (bb.y < surfaceAt(bb.x, lv) + 1) bubbles.splice(b, 1); }
+      if (Math.random() < dt * 14) { var side = Math.random() < .5 ? 94 : 226; embers.push({ x: side + R(-2, 2), y: 88, vy: R(-30, -14), vx: R(-6, 6), life: R(0.6, 1.4) }); }
+      for (var e = embers.length - 1; e >= 0; e--) { var m = embers[e]; m.x += m.vx * dt; m.y += m.vy * dt; m.life -= dt; if (m.life <= 0) embers.splice(e, 1); }
+      drips.forEach(function (dr) {
+        dr.len += dr.speed * dt;
+        if (dr.len > dr.max) { drops.push({ x: dr.x, y: dr.len, vx: 0, vy: 20, life: 2, c: "#7a0812" }); dr.len = 0; dr.max = 4 + Math.random() * 26; }
+      });
+    }
+
+    function draw() {
+      g.drawImage(bgArt.ok ? bgArt : bg, 0, 0, W, H);
+      // torch light pools + sconces + flames
+      [94, 226].forEach(function (x, k) {
+        var f = 0.85 + 0.15 * Math.sin(t * 13 + k * 2) * Math.sin(t * 7.3 + k);
+        g.globalAlpha = 0.07; disc(x, 88, Math.round(34 * f), "#ff7a20"); disc(x, 88, Math.round(24 * f), "#ff7a20"); disc(x, 88, Math.round(14 * f), "#ffb040"); g.globalAlpha = 1;
+        px(x - 1, 92, 3, 12, "#2c2a32"); px(x - 4, 90, 9, 3, "#3e3b46"); px(x - 4, 90, 9, 1, "#6e6878");
+        var fr = Math.floor(t * 10 + k) % 3;
+        for (var row = 0; row < 10; row++) {
+          var w = Math.max(0, Math.round((1 - row / 10) * 3.2 + (fr === row % 3 ? 0.6 : 0)));
+          var sway = Math.round(Math.sin(t * 9 + row * 0.6 + k) * row / 6);
+          px(x - w + sway, 89 - row, w * 2 + 1, 1, row < 3 ? "#ff6a10" : row < 7 ? "#ffa020" : "#ffe070");
+          if (row < 6 && w > 1) px(x - w + 1 + sway, 89 - row, w * 2 - 1, 1, row < 3 ? "#ffa020" : "#fff0a0");
+        }
+      });
+      embers.forEach(function (m) { px(m.x, m.y, 1, 1, m.life > 0.5 ? "#ffb040" : "#c04010"); });
+
+      g.drawImage(interior, 0, 0);
+
+      // blood
+      var lv = level();
+      for (var x = VX0; x < VX1; x++) {
+        var s = Math.round(surfaceAt(x, lv));
+        if (s >= FLOOR) continue;
+        px(x, s, 1, 1, "#e0313f"); px(x, s + 1, 1, 2, "#9a0f1c");
+        px(x, s + 3, 1, FLOOR - s - 3, "#4c0610");
+        if (hash(x, Math.floor(t * 5)) > 0.96) px(x, s + 1, 1, 1, "#ff8a90");
+      }
+      bubbles.forEach(function (b) { px(b.x, b.y, 1, 1, "#b8202e"); });
+
+      parts.forEach(function (p) { g.globalAlpha = p.state === "sink" ? Math.max(0, 1 - p.age / 40) * 0.6 : 1; drawPart(p); });
+      g.globalAlpha = 1;
+      g.drawImage(walls, 0, 0);
+
+      // overflow line: pulses, and flashes as the vat nears full
+      var pulse = shown > 0.85 ? (Math.sin(t * 16) > 0 ? 1 : 0.35) : 0.45 + 0.3 * Math.sin(t * 2.5);
+      g.globalAlpha = pulse;
+      for (var lx = VX0; lx < VX1; lx += 8) { px(lx, LINE, 5, 1, "#ff3038"); px(lx, LINE + 1, 5, 1, "#8a0812"); }
+      g.globalAlpha = 1;
+
+      // the cursed claw on its chain
+      var cx = Math.round(160 + Math.sin(t * 0.9) * 30), cy = 40;
+      for (var cyy = 0; cyy < cy - 6; cyy += 4) { px(cx - 1, cyy, 3, 3, "#3e3b46"); px(cx, cyy + 1, 1, 1, "#0a080c"); }
+      px(cx - 5, cy - 6, 11, 4, "#2c2a32"); px(cx - 4, cy - 6, 9, 1, "#6e6878"); px(cx - 1, cy - 5, 2, 2, "#e0101a");
+      var open = clawOpen > 0 ? 3 : 0;
+      [-1, 0, 1].forEach(function (sd) {
+        var bx = cx + sd * 4, tx = cx + sd * (6 + open), ty = cy + 5;
+        for (var k = 0; k <= 5; k++) px(bx + (tx - bx) * k / 5, cy - 2 + (ty - cy + 2) * k / 5, 1, 1, "#d8cca8");
+        px(tx - sd, ty + 1, 1, 1, "#f0e6c8");
+      });
+      if (clawOpen <= 0 && !done) drawPart({ x: cx, y: cy + 4 + partRadius(held), kind: held, age: t });
+
+      drops.forEach(function (d) { px(d.x, d.y, 1, 1, d.c); });
+      drips.forEach(function (dr) { px(dr.x, 0, dr.w, Math.round(dr.len), "#6a0610"); px(dr.x, Math.round(dr.len), dr.w, 1, "#a8101c"); });
+    }
+
+    var last = performance.now(), running = true;
+    function frame(now) {
+      if (!running) return;
+      update(Math.min(0.05, (now - last) / 1000)); last = now;
+      draw();
+      document.getElementById("pct").textContent = Math.floor(shown * 100) + "%";
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+
+    // ---- macabre tips
+    var tips = ["Sharpening the claw...", "Pickling the brains...", "Counting the eyes. Then counting them again.",
+                "Stitching torsos from at least four donors...", "Warming the demon hearts...", "Feeding the Leviathan. Carefully.",
+                "Scrubbing the overflow line. It stays red.", "Rattling the cursed relics...", "Two eyeballs make a tooth cluster. Don't ask.",
+                "Teaching the skulls to stack nicely...", "Merge two Leviathans for a Blood Nova.", "Keep the parts below the red line."];
+    var tipEl = document.getElementById("tip"), ti = Math.floor(Math.random() * tips.length);
+    tipEl.textContent = tips[ti];
+    var tipTimer = setInterval(function () {
+      tipEl.style.opacity = 0;
+      setTimeout(function () { ti = (ti + 1) % tips.length; tipEl.textContent = tips[ti]; tipEl.style.opacity = 1; }, 350);
+    }, 2600);
+
+    function finish() {
+      done = true; target = 1;
+      document.getElementById("status").textContent = "THE VAT IS READY";
+      var wait = setInterval(function () {
+        if (shown < 0.995) return;
+        clearInterval(wait); clearInterval(tipTimer);
+        splash(160, LINE, 40, "#ff3040");
+        var el = document.getElementById("loading");
+        setTimeout(function () { el.classList.add("gone"); }, 500);
+        setTimeout(function () { running = false; el.style.display = "none"; }, 1500);
+      }, 60);
+    }
+
+    // ===================================================================== Unity
+    function showError(msg) { var e = document.getElementById("err"); e.textContent = msg; e.style.display = "block"; }
+    var canvas = document.getElementById("unity-canvas");
+    canvas.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+    var unityInstance = null;
+
+    // Opening this file straight from disk (no Unity build next to it) plays a looping demo of the loader.
+    function demo() {
+      document.getElementById("status").textContent = "LOADER PREVIEW";
+      var p = 0;
+      setInterval(function () { p += Math.random() * 0.03; if (p > 1.15) p = 0; target = Math.min(1, p); }, 120);
+    }
+
+    var buildUrl = "Build";
+    var loaderName = "Web.loader.js";
+    if (loaderName.indexOf("{") === 0 || /[?&]loaderdemo/.test(location.search)) { demo(); }
+    else {
+      var config = {
+        dataUrl: buildUrl + "/Web.data.unityweb",
+        frameworkUrl: buildUrl + "/Web.framework.js.unityweb",
+        codeUrl: buildUrl + "/Web.wasm.unityweb",
+        streamingAssetsUrl: "StreamingAssets",
+        companyName: "GraveBear",
+        productName: "Necro-Merge Flesh Foundry",
+        productVersion: "1.0",
+        showBanner: function (msg, type) { if (type === "error") showError(msg); else console.log(msg); },
+      };
+      var script = document.createElement("script");
+      script.src = buildUrl + "/" + loaderName;
+      script.onerror = demo;
+      script.onload = function () {
+        createUnityInstance(canvas, config, function (p) { target = Math.max(target, p * 0.97); })
+          .then(function (inst) { unityInstance = inst; finish(); canvas.focus(); })
+          .catch(function (m) { showError(m); });
+      };
+      document.body.appendChild(script);
+    }
+    document.getElementById("fs").onclick = function () { if (unityInstance) unityInstance.SetFullscreen(1); };
+  })();
+  </script>
+</body>
+</html>
