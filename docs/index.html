@@ -2,20 +2,20 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
   <title>Necro-Merge Flesh Foundry</title>
   <style>
-    /* Fills the itch.io embed (set it to 1280x720 or 960x540): fixed 16:9 frame, no scrollbars. */
+    /* Fills the whole embed or screen, any shape: the game lays itself out wide (desktop, tablets) or tall (phones). */
     @font-face { font-family: "Metal Mania"; src: url("TemplateData/MetalMania-Regular.ttf") format("truetype"); }
     @font-face { font-family: "Pixelify Sans"; src: url("TemplateData/PixelifySans.ttf") format("truetype"); }
     :root { --u: min(1vw, 1.7778vh); --blood: #d8202c; --bone: #eadcc4; }
     html, body { margin: 0; height: 100%; background: #07030a; overflow: hidden; color: var(--bone); font-family: "Pixelify Sans", monospace; }
     #stage { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
-    #frame { position: relative; aspect-ratio: 16 / 9; width: min(100vw, calc(100vh * 16 / 9)); overflow: hidden; }
-    #unity-canvas { width: 100%; height: 100%; display: block; background: #07030a; }
+    #frame { position: relative; width: 100%; height: 100%; overflow: hidden; }
+    #unity-canvas { width: 100%; height: 100%; display: block; background: #07030a; touch-action: none; -webkit-user-select: none; user-select: none; }
     #loading { position: absolute; inset: 0; transition: opacity .9s ease, transform .9s ease; }
     #loading.gone { opacity: 0; transform: scale(1.08); pointer-events: none; }
-    #art { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; image-rendering: crisp-edges; }
+    #art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; image-rendering: pixelated; image-rendering: crisp-edges; }
     #title { position: absolute; left: 0; right: 0; top: 3%; text-align: center; pointer-events: none;
              font-family: "Metal Mania", serif; font-size: calc(var(--u) * 7.4); line-height: 1; color: var(--blood); letter-spacing: calc(var(--u) * .25);
              text-shadow: calc(var(--u) * .35) calc(var(--u) * .35) 0 #000, 0 0 calc(var(--u) * 2.5) rgba(255, 20, 30, .45);
@@ -32,6 +32,7 @@
     #fs { position: absolute; right: 10px; bottom: 8px; font: 13px "Pixelify Sans", monospace; color: var(--bone); background: #2a0509; border: 2px solid #000;
           outline: 2px solid #6b1018; padding: 3px 9px; cursor: pointer; opacity: .45; z-index: 5; }
     #fs:hover { opacity: 1; }
+    @media (pointer: coarse) { #fs { display: none; } }   /* phones: it sat over the game's own buttons; itch's frame has one */
     #err { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); background: #5a0f22; border: 3px solid #000; padding: 8px 14px; display: none; z-index: 6; }
   </style>
 </head>
@@ -352,6 +353,7 @@
         productName: "Necro-Merge Flesh Foundry",
         productVersion: "1.0",
         showBanner: function (msg, type) { if (type === "error") showError(msg); else console.log(msg); },
+        devicePixelRatio: Math.min(window.devicePixelRatio || 1, 2),   // phones report 3x: twice is sharp enough and much faster
       };
       var script = document.createElement("script");
       script.src = buildUrl + "/" + loaderName;
@@ -363,7 +365,9 @@
       };
       document.body.appendChild(script);
     }
-    document.getElementById("fs").onclick = function () { if (unityInstance) unityInstance.SetFullscreen(1); };
+    var fs = document.getElementById("fs");
+    if (!(document.fullscreenEnabled || document.webkitFullscreenEnabled)) fs.style.display = "none";   // iPhone Safari has no fullscreen
+    fs.onclick = function () { if (unityInstance) unityInstance.SetFullscreen(1); };
   })();
   </script>
 </body>
